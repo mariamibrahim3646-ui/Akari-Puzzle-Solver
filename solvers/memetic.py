@@ -84,6 +84,22 @@ def remove_excess_number_bulbs(board, bulbs):
             bulbs.remove(cell)
 
 
+def surround_full_numbers(board, bulbs):
+
+    for row, col, required in board.get_numbered_cells():
+        around = board.get_adjacent_white_cells(row, col)
+
+        if required == 0 or required != len(around):
+            continue
+
+        for cell in around:
+            for other in board.visible[cell]:
+                if other not in around:
+                    bulbs.discard(other)
+
+        bulbs.update(around)
+
+
 def apply_number_rule(board, bulbs):
     lit = get_lit_cells(board, bulbs)
     forbidden = forbidden_cells(board, bulbs, lit)
@@ -131,6 +147,7 @@ def deterministic_repair(board, bulbs, max_steps=None):
     bulbs = {b for b in bulbs if board.is_white(*b)}
 
     remove_bulbs_next_to_zero(board, bulbs)
+    surround_full_numbers(board, bulbs)
     resolve_conflicts(board, bulbs)
     remove_excess_number_bulbs(board, bulbs)
 
@@ -148,57 +165,10 @@ def deterministic_repair(board, bulbs, max_steps=None):
     return bulbs
 
 
-def hill_climb(board, chromosome, weights=None, max_passes=2, rng=None):
-    rng = rng or random.Random(0)
-    current = chromosome[:]
-    best = compute_penalty(board, current, weights)
-    order = list(range(len(current)))
-
-    for _ in range(max_passes):
-        improved = False
-        rng.shuffle(order)
-
-        for i in order:
-            if best == 0:
-                return current, best
-
-            current[i] = 1 - current[i]
-            penalty = compute_penalty(board, current, weights)
-
-            if penalty < best:
-                best = penalty
-                improved = True
-            else:
-                current[i] = 1 - current[i]
-
-        if not improved:
-            break
-
-    return current, best
-
-
-def local_search(board, chromosome, weights=None,
-                 use_hill_climbing=True, hill_climb_passes=2, rng=None):
+def local_search(board, chromosome, weights=None):
     bulbs = chromosome_to_bulbs(board, chromosome)
     repaired = bulbs_to_chromosome(board, deterministic_repair(board, bulbs))
     penalty = compute_penalty(board, repaired, weights)
-
-    if use_hill_climbing and penalty > 0:
-        climbed, climbed_penalty = hill_climb(
-            board, repaired, weights, hill_climb_passes, rng
-        )
-
-        if climbed_penalty < penalty:
-            again = bulbs_to_chromosome(
-                board,
-                deterministic_repair(board, chromosome_to_bulbs(board, climbed))
-            )
-            again_penalty = compute_penalty(board, again, weights)
-
-            if again_penalty <= climbed_penalty:
-                return again, again_penalty
-
-            return climbed, climbed_penalty
 
     return repaired, penalty
 
@@ -215,8 +185,6 @@ def memetic_algorithm(
     crossover="uniform",
     weights=None,
     local_search_rate=1.0,
-    use_hill_climbing=False,
-    hill_climb_passes=2,
     stagnation_limit=10,
     immigrant_ratio=0.5,
     seed=None,
@@ -261,9 +229,7 @@ def memetic_algorithm(
         if rng.random() >= local_search_rate:
             return chrom, compute_penalty(board, chrom, weights)
 
-        new_chrom, penalty = local_search(
-            board, chrom, weights, use_hill_climbing, hill_climb_passes, rng
-        )
+        new_chrom, penalty = local_search(board, chrom, weights)
 
         if new_chrom != chrom:
             repairs += 1
